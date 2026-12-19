@@ -1,0 +1,15 @@
+Infercom benchmark
+Copyright 2026 Infercom SCS
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Infercom name and logo (src/infercom_bench/web/logo-white.svg,
+src/infercom_bench/web/favicon.svg, src/infercom_bench/web/favicon-96x96.png)
+belong to Infercom SCS. They are not licensed under the Apache License (see its
+section 6). Do not use them for a modified version without permission.
+
+The fonts in src/infercom_bench/web/fonts/ are Roboto and Roboto Mono, licensed
+under the SIL Open Font License 1.1 (see src/infercom_bench/web/fonts/OFL.txt).
+
+This software runs NVIDIA aiperf (https://github.com/ai-dynamo/aiperf), which is
+installed as a dependency under the Apache License, Version 2.0.

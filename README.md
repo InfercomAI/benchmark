@@ -87,4 +87,6 @@ without prompts or answers.
 Apache-2.0. aiperf is Apache-2.0, copyright NVIDIA. The bundled Roboto and Roboto Mono
 fonts are under the SIL Open Font License 1.1 (`src/infercom_bench/web/fonts/OFL.txt`).
 
+The Infercom name and logo are not covered by the Apache License. See `NOTICE`.
+
 Results are indicative only, subject to change with model and platform updates.
