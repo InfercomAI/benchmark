@@ -74,7 +74,7 @@ SCENARIOS: dict[str, Scenario] = {
             "own-prompts",
             "Your own prompts",
             "How fast is it with my real prompts?",
-            "Up to 20 requests - your JSONL file",
+            "Up to 20 requests - typed or from a file",
             60,
             needs_file=True,
         ),

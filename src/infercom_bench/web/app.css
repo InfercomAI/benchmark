@@ -16,7 +16,7 @@ html{background:var(--ink)}
 body{margin:0;background:var(--ink);color:var(--paper);font-family:var(--sans);-webkit-font-smoothing:antialiased}
 a{color:var(--link)}a:hover{color:var(--paper)}
 button,input{font-family:inherit}
-button:focus-visible,a:focus-visible,input:focus-visible,label:focus-within{outline:2px solid var(--link);outline-offset:-3px}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,label:focus-within{outline:2px solid var(--link);outline-offset:-3px}
 .mono{font-family:var(--mono)}
 .muted{color:var(--muted)}
 .client{color:var(--orange)}
@@ -85,9 +85,19 @@ legend,.label-big{padding:0;margin-bottom:16px;font-size:22px;font-weight:700;le
 .scenario .t{font-size:17px;font-weight:700}
 .scenario .q{font-size:15px;line-height:1.45;color:var(--muted)}
 .scenario .m{margin-top:auto;font-family:var(--mono);font-size:13px;color:var(--muted)}
-.filebox{margin-top:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:15px}
-.filebox input{font-size:15px;color:var(--muted)}
-.filebox .hint{flex-basis:100%;margin:0;font-size:13px;line-height:1.6;color:var(--muted)}
+.own{margin-top:20px}
+.own-head{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-bottom:8px}
+.own-head .mono{font-size:13px}
+.prompts{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.prompts li{position:relative}
+.prompts textarea{display:block;width:100%;min-height:80px;padding:12px 14px;background:var(--charcoal);border:1px solid var(--line);color:var(--paper);font-family:inherit;font-size:15px;line-height:1.5;resize:vertical}
+.prompts li.removable textarea{padding-right:84px}
+.prompts textarea::placeholder{color:var(--muted)}
+.prompts .rm{position:absolute;top:8px;right:8px;padding:4px 8px;background:none;border:0;color:var(--muted);font-family:inherit;font-size:13px;cursor:pointer}
+.prompts .rm:hover{color:var(--paper)}
+.own-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}
+.btn.ghost:disabled{opacity:.4;cursor:default}
+.own .hint{margin:12px 0 0;font-size:13px;line-height:1.6;color:var(--muted)}
 .models{border-top:1px solid var(--line)}
 .model{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:14px 4px;border-bottom:1px solid var(--line);cursor:pointer}
 .model input{accent-color:var(--green);width:18px;height:18px;margin:0}

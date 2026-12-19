@@ -9,7 +9,14 @@ document.getElementById("source-link").href = REPO_URL;
 
 let META = null;
 let MODELS = null;
-const setup = { scenario: "quick-check", model: null, prompts: null, promptCount: 0, fileName: "", error: "", note: "", busy: false };
+const MAX_PROMPTS = 20;
+const MAX_PROMPT_CHARS = 60000;
+// Own prompts: one box per request. A file only fills the boxes, so the visitor sees what is sent.
+const setup = { scenario: "quick-check", model: null, items: [""], ownNote: "", cmdOut: null, error: "", note: "", busy: false };
+
+function filledPrompts() {
+  return setup.items.filter((t) => t.trim());
+}
 let pollTimer = null;
 // The visitor's key stays in this browser tab (sessionStorage: gone when the tab closes),
 // so a second test needs no new paste. Our server holds it only while a run uses it.
@@ -130,7 +137,7 @@ function scenarioOf(key) {
 function renderSetup() {
   const sc = scenarioOf(setup.scenario);
   const own = sc.needs_file;
-  const estimate = own ? 10 + 4 * Math.max(1, setup.promptCount) : sc.est_seconds;
+  const estimate = own ? ownSeconds() : sc.est_seconds;
   // Prompt caching runs only on models that offer it: on the others it would use the
   // visitor's tokens for a result we already know. The live price list says which ones.
   const cachingOnly = sc.key === "prompt-caching";
@@ -161,10 +168,22 @@ function renderSetup() {
               </button>`).join("")}
           </div>
           ${own ? `
-            <div class="filebox">
-              <label for="file">Your prompts (JSONL, up to 20 lines)</label>
-              <input id="file" type="file" accept=".jsonl,.txt,application/jsonl">
-              <p class="hint">One JSON object per line with a "prompt" field, for example {"prompt": "Summarise this contract: ..."}. ${setup.fileName ? `Loaded: ${esc(setup.fileName)}, ${setup.promptCount} prompt${setup.promptCount === 1 ? "" : "s"}.` : ""} The prompts are used for this run only and are not stored.</p>
+            <div class="own">
+              <div class="own-head"><span>Your prompts</span><span class="mono muted" id="own-count">${filledPrompts().length} of ${MAX_PROMPTS}</span></div>
+              <ol class="prompts">
+                ${setup.items.map((t, i) => `
+                <li class="${setup.items.length > 1 ? "removable" : ""}">
+                  <textarea data-i="${i}" rows="3" maxlength="${MAX_PROMPT_CHARS}" spellcheck="false" aria-label="Prompt ${i + 1}" placeholder="${i === 0 ? "Type a prompt as your application would send it, for example: Summarise this contract in five bullet points: ..." : `Prompt ${i + 1}`}">${esc(t)}</textarea>
+                  ${setup.items.length > 1 ? `<button type="button" class="rm" data-rm="${i}" aria-label="Remove prompt ${i + 1}">Remove</button>` : ""}
+                </li>`).join("")}
+              </ol>
+              <div class="own-actions">
+                <button type="button" class="btn ghost small n-btn" id="add-prompt" ${setup.items.length >= MAX_PROMPTS ? "disabled" : ""}>Add a prompt</button>
+                <button type="button" class="btn ghost small n-btn" id="load-file" ${setup.items.length >= MAX_PROMPTS && filledPrompts().length >= MAX_PROMPTS ? "disabled" : ""}>Load from a file</button>
+                <input id="file" type="file" hidden>
+              </div>
+              ${setup.ownNote ? `<p class="help" role="status">${esc(setup.ownNote)}</p>` : ""}
+              <p class="hint">Each box is one request, sent as one user message, one after the other. Up to ${MAX_PROMPTS} prompts. A file adds its prompts to the boxes: plain text with a line of only <span class="mono">---</span> between prompts, or JSONL with one <span class="mono">{"prompt": "..."}</span> per line. Your prompts are used for this run only and are not stored.</p>
             </div>` : ""}
         </fieldset>
         <fieldset>
@@ -195,9 +214,9 @@ function renderSetup() {
         ${setup.error ? `<p class="error" role="alert">${setup.error}</p>` : ""}
         <div class="go">
           <button type="submit" class="btn primary big n-btn" ${setup.busy || blocked ? "disabled" : ""}>${setup.busy ? "Starting..." : `Run ${esc(sc.name.toLowerCase())}`}</button>
-          <span class="muted">About ${duration(estimate)}. The result gets a permanent link.</span>
+          <span class="muted">About <span id="est">${duration(estimate)}</span>. The result gets a permanent link.</span>
         </div>
-        <p class="usage" id="usage">On your account: <span class="mono" id="req-count">${own ? Math.max(1, setup.promptCount) : "..."}</span> requests, about <span class="mono" id="in-tokens">...</span> input tokens and up to <span class="mono" id="out-tokens">...</span> output tokens (reasoning counts as output). <a href="https://cloud.infercom.ai/plans/pricing">Prices per token</a>.</p>
+        <p class="usage" id="usage">On your account: <span class="mono" id="req-count">${own ? Math.max(1, filledPrompts().length) : "..."}</span> requests, about <span class="mono" id="in-tokens">...</span> input tokens and up to <span class="mono" id="out-tokens">...</span> output tokens (reasoning counts as output). <a href="https://cloud.infercom.ai/plans/pricing">Prices per token</a>.</p>
       </form>
       <aside>
         <h2 class="section" style="margin:0">Run it yourself</h2>
@@ -220,8 +239,9 @@ function renderSetup() {
     b.addEventListener("click", () => { setup.scenario = b.dataset.scenario; setup.error = ""; setup.note = ""; renderSetupKeepKey(); }));
   app.querySelectorAll('input[name="model"]').forEach((r) =>
     r.addEventListener("change", () => { setup.model = r.value; setup.note = ""; renderSetupKeepKey(); }));
-  const file = document.getElementById("file");
-  if (file) file.addEventListener("change", readPrompts);
+  if (own) bindPrompts();
+  if (setup.cmdKey !== sc.key + "|" + setup.model) setup.cmdOut = null;
+  updateUsage();
   document.getElementById("setup-form").addEventListener("submit", submitRun);
   const keyField = document.getElementById("key");
   if (!keyField.value) keyField.value = storedKey();
@@ -251,23 +271,88 @@ async function loadCommands(scenario, model) {
     const out = await api(`/api/commands?scenario=${encodeURIComponent(scenario)}&model=${encodeURIComponent(model)}`);
     if (setup.scenario !== scenario || setup.model !== model) return;
     target.textContent = out.commands.map(wrapCommand).join("\n\n");
-    const own = scenario === "own-prompts";
-    const n = Math.max(1, setup.promptCount);
-    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-    set("req-count", own ? String(n) : String(out.requests));
-    // Own prompts: about 4 characters per token, plus the chat template.
-    const input = own ? (setup.prompts ? Math.round(setup.prompts.length / 4) + 20 * n : null) : out.input_tokens;
-    set("in-tokens", input ? roundTokens(input) : "-");
-    set("out-tokens", roundTokens(own ? out.output_tokens * n : out.output_tokens));
+    setup.cmdOut = out;
+    setup.cmdKey = scenario + "|" + model;
+    updateUsage();
     app.querySelectorAll(".input-tokens").forEach((el) => { if (out.input_tokens) el.textContent = roundTokens(out.input_tokens); });
   } catch {
     target.textContent = "Not available right now.";
   }
 }
 
+function ownSeconds() {
+  return 10 + 4 * Math.max(1, filledPrompts().length);
+}
+
+// The usage line and counters change while the visitor types, without a redraw
+// (a redraw would take the cursor out of the box).
+function updateUsage() {
+  const out = setup.cmdOut;
+  const own = setup.scenario === "own-prompts";
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  if (own) {
+    const filled = filledPrompts();
+    const n = Math.max(1, filled.length);
+    set("own-count", `${filled.length} of ${MAX_PROMPTS}`);
+    set("est", duration(ownSeconds()));
+    set("req-count", String(n));
+    // About 4 characters per token, plus the chat template. MiniMax-M3.1-Flash added
+    // about 190 tokens per request (2026-12-19), so we count 200: better high than low.
+    const chars = filled.reduce((sum, t) => sum + t.length, 0);
+    set("in-tokens", filled.length ? roundTokens(Math.round(chars / 4) + 200 * filled.length) : "-");
+    if (out) set("out-tokens", roundTokens(out.output_tokens * n));
+    return;
+  }
+  if (!out) return;
+  set("req-count", String(out.requests));
+  set("in-tokens", out.input_tokens ? roundTokens(out.input_tokens) : "-");
+  set("out-tokens", roundTokens(out.output_tokens));
+}
+
+function bindPrompts() {
+  app.querySelectorAll(".prompts textarea").forEach((ta) =>
+    ta.addEventListener("input", () => { setup.items[Number(ta.dataset.i)] = ta.value; updateUsage(); }));
+  app.querySelectorAll("[data-rm]").forEach((b) =>
+    b.addEventListener("click", () => {
+      setup.items.splice(Number(b.dataset.rm), 1);
+      if (!setup.items.length) setup.items = [""];
+      setup.ownNote = "";
+      renderSetupKeepKey();
+    }));
+  document.getElementById("add-prompt").addEventListener("click", () => {
+    if (setup.items.length >= MAX_PROMPTS) return;
+    setup.items.push("");
+    setup.ownNote = "";
+    renderSetupKeepKey();
+    const boxes = app.querySelectorAll(".prompts textarea");
+    boxes[boxes.length - 1].focus();
+  });
+  const file = document.getElementById("file");
+  document.getElementById("load-file").addEventListener("click", () => file.click());
+  file.addEventListener("change", readPrompts);
+}
+
+// A file is either JSONL (every line a JSON object with "prompt" or "text") or plain
+// text with a line of only --- between prompts.
+function parsePromptFile(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length && lines[0].trim().startsWith("{")) {
+    return lines.map((line, i) => {
+      let obj;
+      try { obj = JSON.parse(line); } catch { throw new Error(`Line ${i + 1} of the file is not valid JSON.`); }
+      const value = obj && typeof obj === "object" ? (obj.prompt ?? obj.text) : null;
+      if (typeof value !== "string" || !value.trim()) throw new Error(`Line ${i + 1} of the file needs a "prompt" field with text.`);
+      return value;
+    });
+  }
+  return text.split(/^\s*---\s*$/m).map((t) => t.trim()).filter(Boolean);
+}
+
 function roundTokens(n) {
-  if (n < 1000) return String(Math.max(10, Math.round(n / 10) * 10));
-  return (Math.round(n / 1000) * 1000).toLocaleString("en-US");
+  // Two significant digits: 1,500 stays 1,500, 241,150 becomes 240,000.
+  if (n < 100) return String(Math.max(10, Math.round(n / 10) * 10));
+  const step = 10 ** (Math.floor(Math.log10(n)) - 1);
+  return (Math.round(n / step) * step).toLocaleString("en-US");
 }
 
 function wrapCommand(cmd) {
@@ -277,15 +362,24 @@ function wrapCommand(cmd) {
 async function readPrompts(e) {
   const f = e.target.files[0];
   setup.error = "";
+  setup.ownNote = "";
   if (!f) return;
-  if (f.size > 1_300_000) {
-    setup.prompts = null; setup.promptCount = 0; setup.fileName = "";
-    setup.error = "The file is larger than 1.3 MB.";
-  } else {
-    setup.prompts = await f.text();
-    setup.fileName = f.name;
-    setup.promptCount = setup.prompts.split("\n").filter((l) => l.trim()).length;
+  try {
+    if (f.size > 1_300_000) throw new Error("The file is larger than 1.3 MB.");
+    const found = parsePromptFile(await f.text());
+    if (!found.length) throw new Error("The file holds no prompts.");
+    const long = found.findIndex((t) => t.length > MAX_PROMPT_CHARS);
+    if (long >= 0) throw new Error(`Prompt ${long + 1} in the file is longer than ${MAX_PROMPT_CHARS.toLocaleString("en-US")} characters.`);
+    const kept = filledPrompts();
+    const room = MAX_PROMPTS - kept.length;
+    setup.items = kept.concat(found.slice(0, room));
+    setup.ownNote = found.length > room
+      ? `${f.name} holds ${found.length} prompts. We added the first ${room}, because a run takes up to ${MAX_PROMPTS}.`
+      : `Added ${found.length} prompt${found.length === 1 ? "" : "s"} from ${f.name}. Check them below; you can still change them.`;
+  } catch (err) {
+    setup.error = esc(err.message);
   }
+  e.target.value = "";
   renderSetupKeepKey();
 }
 
@@ -296,7 +390,7 @@ async function submitRun(e) {
   const sc = scenarioOf(setup.scenario);
   setup.error = "";
   if (!apiKey) setup.error = "Enter your Infercom API key.";
-  else if (sc.needs_file && !setup.prompts) setup.error = "Choose a JSONL file with your prompts.";
+  else if (sc.needs_file && !filledPrompts().length) setup.error = "Type at least one prompt, or load them from a file.";
   if (setup.error) { renderSetupKeepKey(); return; }
 
   setup.busy = true;
@@ -305,12 +399,12 @@ async function submitRun(e) {
     const job = await api("/api/runs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scenario: sc.key, model: setup.model, api_key: apiKey, prompts: sc.needs_file ? setup.prompts : null }),
+      body: JSON.stringify({ scenario: sc.key, model: setup.model, api_key: apiKey, prompts: sc.needs_file ? filledPrompts().map((t) => JSON.stringify({ prompt: t })).join("\n") : null }),
     });
     sessionStorage.setItem("ctl:" + job.id, job.control);
     try { sessionStorage.setItem(KEY_STORE, apiKey); } catch { /* storage off: paste again next time */ }
     setup.busy = false;
-    setup.prompts = null; setup.promptCount = 0; setup.fileName = "";
+    setup.items = [""]; setup.ownNote = "";
     go("/r/" + job.id);
   } catch (err) {
     setup.busy = false;

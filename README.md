@@ -12,7 +12,7 @@ your own machine. From your machine, the network time in the results is yours.
 Python 3.11 to 3.13.
 
 ```bash
-pip install "git+https://github.com/InfercomAI/benchmark@v1.0.3"
+pip install "git+https://github.com/InfercomAI/benchmark@v1.0.4"
 export INFERCOM_API_KEY=...          # from https://cloud.infercom.ai
 infercom-bench list                  # scenarios, live models, which ones cache prompts
 infercom-bench run quick-check --model gpt-oss-120b --out result.json
@@ -25,7 +25,7 @@ infercom-bench run quick-check --model gpt-oss-120b --out result.json
 | `quick-check` | How fast does one answer start, and how fast does it stream? | 2 warm-up + 8 measured, 1,000 in / 500 out tokens |
 | `long-context` | How long do I wait when I send a large document? | 2 each at 4,000, 32,000 and 100,000 input tokens, 200 out. Lengths that do not fit the model's context are skipped |
 | `prompt-caching` | How much faster is a request when the prompt starts the same way? | 13 requests with the same long start (about 18,500 tokens, unique to the run) and a different short question. Only on models with a price for cached input in the live model list; on others the CLI stops unless you add `--force` |
-| `own-prompts` | How fast is it with my real prompts? | Your JSONL file, up to 20 lines: `{"prompt": "..."}` |
+| `own-prompts` | How fast is it with my real prompts? | Up to 20 prompts. On the site: typed into boxes or loaded from a file. CLI: a JSONL file, one `{"prompt": "..."}` per line |
 
 All requests run one at a time (concurrency 1), streaming, against
 `/v1/chat/completions`. Token counts come from the server's `usage` fields.
