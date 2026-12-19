@@ -912,6 +912,7 @@ function chart(title, bars, withServer) {
       <div class="axis">
         <div class="ruler" aria-hidden="true"></div>
         <div class="ticks">${bars.map((b) => `<span><span>${esc(b.label)}</span>${b.sub !== undefined ? `<span class="${b.hit ? "hit" : ""}">${esc(b.sub)}</span>` : ""}</span>`).join("")}</div>
+        ${bars.some((b) => b.sub !== undefined) ? '<p class="subkey"><span class="mark hit" aria-hidden="true"></span>read from cache <span class="mark" aria-hidden="true"></span>computed</p>' : ""}
         <p class="tip">${esc(defaultTip)}</p>
       </div>
     </figure>`;
