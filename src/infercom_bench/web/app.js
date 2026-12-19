@@ -87,6 +87,7 @@ async function loadMeta() {
 
 function route() {
   clearTimeout(pollTimer);
+  stopTicker();
   const match = location.pathname.match(/^\/r\/([A-Za-z0-9_-]+)$/);
   if (match) showRun(match[1]);
   else showSetup();
@@ -340,6 +341,7 @@ async function showRun(id) {
   }
   await loadMeta().catch(() => null);
   document.title = `${view.scenario_name}: ${view.model} - Infercom benchmark`;
+  if (view.state !== "running") stopTicker();
   if (view.state === "queued") renderQueued(view);
   else if (view.state === "running") renderRunning(view);
   else if (view.state === "done" && view.result && view.result.status === "done") renderResult(view.result);
@@ -406,34 +408,80 @@ function allRows(view) {
   return rows;
 }
 
+// The running view is drawn once and then updated in place: a full redraw on every
+// poll would restart the busy animation and lose the visitor's scroll position.
+let tickTimer = null;
+let runStarted = 0;
+
+function clockText(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+}
+
 function renderRunning(view) {
   const total = view.total || 0;
   const done = Math.min(view.done || 0, total);
   const rows = allRows(view);
   const multi = (view.done_steps || []).length > 0 || view.scenario === "long-context";
   const pct = total ? (100 * done) / total : 0;
-  const hint = view.scenario === "quick-check" ? "2 warm-up, then 8 measured" : esc(view.step || "Starting aiperf...");
-  app.innerHTML = `
+  // aiperf needs about 10 s to start, for every step: nothing visible happens then.
+  const starting = !(view.rows || []).length && done < (total || 1);
+  const status = starting
+    ? ((view.done_steps || []).length
+        ? "Starting the next input length: aiperf restarts for each one, about 10 seconds."
+        : "Starting aiperf, the measuring engine. This takes about 10 seconds.")
+    : done < total ? `Request ${rows.length + 1} of ${total} is running.` : "Finishing the run.";
+  const hint = view.scenario === "quick-check" ? "2 warm-up, then 8 measured" : esc(view.step || "");
+
+  if (!document.getElementById("run-" + view.id)) {
+    app.innerHTML = `
+    <div id="run-${esc(view.id)}">
     <section class="hero tight">
       ${runTags(view)}
       <h1>Running <span class="accent">${esc(view.scenario_name.toLowerCase())}</span></h1>
       <p class="lead">You can leave this page. The run continues on our server, and the result stays at <a href="/r/${esc(view.id)}" class="mono">${esc(resultLink(view.id))}</a></p>
     </section>
-    <div class="progress" role="progressbar" aria-label="Requests completed" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}">
-      <div class="row"><span class="count">${done} <span class="muted">of ${total || "..."} requests</span></span><span class="muted" style="font-size:15px">${hint}</span></div>
-      <div class="bar"><div class="ruler" aria-hidden="true"></div><div class="fill" style="width:${pct}%" aria-hidden="true"></div></div>
+    <div class="progress" id="rv-bar" role="progressbar" aria-label="Requests completed" aria-valuemin="0">
+      <div class="row"><span class="count" id="rv-count"></span><span class="muted" style="font-size:15px" id="rv-hint"></span></div>
+      <div class="bar"><div class="ruler" aria-hidden="true"></div><div class="fill" id="rv-fill" aria-hidden="true"></div><div class="busy" id="rv-busy" aria-hidden="true"></div></div>
+      <div class="row status"><span id="rv-status" role="status"></span><span class="mono muted" id="rv-clock"></span></div>
     </div>
     <div class="tablewrap" style="margin-top:40px">
       <table class="t" style="min-width:640px">
-        <thead><tr><th scope="col">Request</th>${multi ? '<th scope="col">Input</th>' : ""}<th scope="col">Phase</th><th scope="col">TTFT, client</th><th scope="col">TTFT, server</th><th scope="col">Tokens/s</th><th scope="col">Status</th></tr></thead>
-        <tbody>
-          ${rows.map((r, i) => progressRow(r, i + 1, multi)).join("")}
-          ${done < total ? `<tr class="dim"><th scope="row" class="num">${rows.length + 1}</th>${multi ? `<td>${esc(view.step || "")}</td>` : ""}<td>-</td><td>-</td><td>-</td><td>-</td><td>Running</td></tr>` : ""}
-        </tbody>
+        <thead id="rv-head"></thead>
+        <tbody id="rv-body"></tbody>
       </table>
     </div>
-    ${stopButton(view, "Stop the run", "Stop sends no new requests. A request already sent finishes on the server and counts on your account.")}`;
-  bindStop(view);
+    ${stopButton(view, "Stop the run", "Stop sends no new requests. A request already sent finishes on the server and counts on your account.")}
+    </div>`;
+    bindStop(view);
+  }
+  const bar = document.getElementById("rv-bar");
+  bar.setAttribute("aria-valuemax", String(total));
+  bar.setAttribute("aria-valuenow", String(done));
+  document.getElementById("rv-count").innerHTML = `${done} <span class="muted">of ${total || "..."} requests</span>`;
+  document.getElementById("rv-hint").innerHTML = hint;
+  document.getElementById("rv-fill").style.width = pct + "%";
+  document.getElementById("rv-busy").classList.toggle("on", starting);
+  const statusEl = document.getElementById("rv-status");
+  if (statusEl.textContent !== status) statusEl.textContent = status;
+  document.getElementById("rv-head").innerHTML = `<tr><th scope="col">Request</th>${multi ? '<th scope="col">Input</th>' : ""}<th scope="col">Phase</th><th scope="col">TTFT, client</th><th scope="col">TTFT, server</th><th scope="col">Tokens/s</th><th scope="col">Status</th></tr>`;
+  document.getElementById("rv-body").innerHTML = rows.map((r, i) => progressRow(r, i + 1, multi)).join("")
+    + (done < total ? `<tr class="dim"><th scope="row" class="num">${rows.length + 1}</th>${multi ? `<td>${esc(view.step || "")}</td>` : ""}<td>-</td><td>-</td><td>-</td><td>-</td><td>${starting ? "Starting" : "Running"}</td></tr>` : "");
+
+  // A clock that moves every second, between the polls.
+  const started = Date.now() - (view.elapsed_s || 0) * 1000;
+  if (!runStarted || Math.abs(started - runStarted) > 2500) runStarted = started;
+  const clock = document.getElementById("rv-clock");
+  const tick = () => { clock.textContent = "Running for " + clockText(Date.now() - runStarted); };
+  tick();
+  if (!tickTimer) tickTimer = setInterval(() => { if (document.getElementById("rv-clock")) tick(); else stopTicker(); }, 1000);
+}
+
+function stopTicker() {
+  clearInterval(tickTimer);
+  tickTimer = null;
+  runStarted = 0;
 }
 
 function progressRow(r, n, multi) {
