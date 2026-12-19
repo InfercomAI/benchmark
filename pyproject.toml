@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "infercom-bench"
+version = "1.0.0"
+description = "Infercom benchmark: workload scenarios for api.infercom.ai, measured with NVIDIA aiperf"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "Apache-2.0"
+dependencies = [
+  # Pinned on purpose. Upgrade deliberately, then run every scenario once.
+  "aiperf==0.15.0",
+]
+
+[project.optional-dependencies]
+# The hosted site. aiperf already brings fastapi, uvicorn and aiohttp.
+server = []
+dev = ["pytest>=8"]
+
+[project.scripts]
+infercom-bench = "infercom_bench.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/infercom_bench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:dash"
