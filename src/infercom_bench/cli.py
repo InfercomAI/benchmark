@@ -44,7 +44,7 @@ def _print_summary(result: dict) -> None:
         print(f"  TTFT median:      {_fmt(s.get('ttft_ms'), 's')} (p90 {_fmt(s.get('ttft_p90_ms'), 's')}, server {_fmt(s.get('server_ttft_ms'), 's')})")
         print(f"  Tokens/s (user):  {_fmt(s.get('tps'))} (server {_fmt(s.get('server_tps'))})")
         print(f"  Total time:       {_fmt(s.get('latency_ms'), 's')} (server {_fmt(s.get('server_latency_ms'), 's')})")
-    print("  Client values include your network. Indicative only, subject to change with model and platform updates.")
+    print("  Client values cover the whole way to the model and back. Indicative only, subject to change with model and platform updates.")
 
 
 def main(argv: list[str] | None = None) -> int:

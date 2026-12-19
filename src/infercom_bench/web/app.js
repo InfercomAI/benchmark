@@ -187,7 +187,7 @@ function renderSetup() {
       <h2 id="how" class="big">How we <span class="accent">measure</span></h2>
       <div class="how">
         <div><h3>A neutral engine</h3><p>Requests and timings come from aiperf, NVIDIA's open-source benchmark tool (Apache-2.0). We write the scenarios, not the measuring code.</p></div>
-        <div><h3>Client and server</h3><p><span class="client">Orange numbers</span> are measured by the tool, network included. Numbers in white are reported by the server in each API response.</p></div>
+        <div><h3>Client and server</h3><p><span class="client">Orange numbers</span> are measured by the tool: the whole way to the model and back. Numbers in white are reported by the model server in each API response.</p></div>
         <div><h3>Repeatable</h3><p>Every result has a permanent link, its date and the exact command that produced it.</p></div>
       </div>
     </section>`;
@@ -211,7 +211,7 @@ function renderSetupKeepKey() {
 }
 
 function cliText(scenario, model) {
-  const version = META ? META.version : "1.0.0";
+  const version = META ? META.version : "1.0.1";
   const file = scenario === "own-prompts" ? " \\\n  --file my-prompts.jsonl" : "";
   return `pip install "git+${REPO_URL}@v${version}"\nexport INFERCOM_API_KEY=...\ninfercom-bench run ${scenario} \\\n  --model ${model}${file}`;
 }
@@ -500,7 +500,7 @@ function tile(label, value, sub, server, cls = "client") {
   </div>`;
 }
 
-const LEGEND_NOTE = `<p class="note"><span class="client">Orange</span>: measured by aiperf on the client, network included. White: reported by the server in each API response. The difference is network and gateway time.</p>`;
+const LEGEND_NOTE = `<p class="note"><span class="client">Orange</span>: measured by aiperf on the client, network included. White: reported by the server in each API response. The difference is the time between our client and the model server: Infercom\'s API gateway, the forwarding to the processing region for models outside the EU, and any wait before the model starts. Network transfer is a small part.</p>`;
 
 function basicBody(r) {
   const s = r.summary;
@@ -547,7 +547,7 @@ function longContextBody(r) {
         <p class="sub" style="margin-top:14px"><span class="calc">${esc(int(s.prefill_tps))}</span> input tokens/s before the first token - calculated, client${isNum(s.server_prefill_tps) ? ` - ${esc(int(s.server_prefill_tps))} from the server values` : ""}</p>
       </div>`).join("")}
     </section>
-    <p class="note"><span class="client">Orange</span>: measured by aiperf on the client, network included. White: reported by the server. <span class="calc">Green</span>: calculated from the measured values (input tokens / time to first token).</p>
+    <p class="note"><span class="client">Orange</span>: measured by aiperf on the client, network included. White: reported by the server. <span class="calc">Green</span>: calculated from the measured values (input tokens / time to first token). The difference is the time between our client and the model server: Infercom\'s API gateway, the forwarding to the processing region for models outside the EU, and any wait before the model starts. Network transfer is a small part.</p>
     ${chart("Time to first token, by input length", steps.map((s) => ({
       label: s.isl >= 1000 ? Math.round(s.isl / 1000) + "k" : String(s.isl), client: s.ttft_ms, server: s.server_ttft_ms,
       tip: `${s.label} - client ${secs(s.ttft_ms)} - server ${secs(s.server_ttft_ms)} - ${int(s.input_tokens)} input tokens counted by the server`,

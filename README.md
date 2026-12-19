@@ -12,7 +12,7 @@ your own machine. From your machine, the network time in the results is yours.
 Python 3.11 to 3.13.
 
 ```bash
-pip install "git+https://github.com/InfercomAI/benchmark@v1.0.0"
+pip install "git+https://github.com/InfercomAI/benchmark@v1.0.1"
 export INFERCOM_API_KEY=...          # from https://cloud.infercom.ai
 infercom-bench list                  # scenarios and live models
 infercom-bench run quick-check --model gpt-oss-120b --out result.json
@@ -44,7 +44,10 @@ Every result shows two kinds of numbers:
   response (`time_to_first_token`, `completion_tokens_after_first_per_sec`,
   `total_latency`, `prompt_tokens_details.cached_tokens`).
 
-The difference between the two is network and gateway time.
+The difference between the two is the time between the client and the model server:
+Infercom's API gateway, the forwarding to the processing region for models outside the EU,
+and any wait before the model starts. Network transfer is a small part: aiperf measured
+63 ms or less to send a 100,000-token request (432 KB).
 
 Prompt caching works in blocks of 4,096 tokens, and each serving instance keeps its
 own cache. A model that returns no `cached_tokens` field is shown as "not reported".
