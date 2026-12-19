@@ -13,6 +13,8 @@ def chat_models(base_url: str = DEFAULT_BASE_URL, timeout: float = 10) -> list[d
 
     eu is True when the model runs on Infercom's EU sovereign platform in Munich,
     False when its requests are processed outside the EU.
+    caching is True when the live price list has a price for cached input
+    (pricing.input_cache_read): only those models offer prompt caching.
     """
     url = base_url.rstrip("/") + "/v1/models?verbose=true"
     req = urllib.request.Request(url, headers={"User-Agent": "infercom-bench"})
@@ -31,6 +33,7 @@ def chat_models(base_url: str = DEFAULT_BASE_URL, timeout: float = 10) -> list[d
                 "eu": None if external is None else not external,
                 "context_length": item.get("context_length") or 8192,
                 "reasoning": "reasoning" in caps,
+                "caching": "input_cache_read" in (item.get("pricing") or {}),
             }
         )
     # EU sovereign models first, then by name.

@@ -131,6 +131,27 @@ def parse_own_prompts(text: str) -> list[str]:
     return prompts
 
 
+def estimate_input_tokens(steps: list[Step]) -> int | None:
+    """About how many input tokens a run sends (aiperf's tokenizer; models count +-10%)."""
+    total = 0
+    for step in steps:
+        if "isl" not in step.params:
+            return None
+        total += step.total * (step.params["isl"] + step.params.get("shared_tokens", 0))
+    return total
+
+
+def estimate_output_tokens(steps: list[Step]) -> int:
+    """The most output tokens a run can produce (max tokens per request; reasoning counts)."""
+    return sum(step.total * step.params.get("osl", 0) for step in steps)
+
+
+NO_CACHING = (
+    "{model} offers no prompt caching today, so this test would only use your tokens "
+    "(about {tokens:,} input tokens) and show no cache hits."
+)
+
+
 def build_steps(
     scenario: str,
     *,

@@ -92,6 +92,10 @@ legend,.label-big{padding:0;margin-bottom:16px;font-size:22px;font-weight:700;le
 .model{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:14px 4px;border-bottom:1px solid var(--line);cursor:pointer}
 .model input{accent-color:var(--green);width:18px;height:18px;margin:0}
 .model .id{flex:1 1 200px;font-family:var(--mono);font-size:15px;overflow-wrap:anywhere}
+.model.off{cursor:not-allowed}
+.model.off .id,.model.off .ctx{color:var(--muted)}
+.model.off input{opacity:.4}
+.model .why{display:block;margin-top:4px;font-family:var(--sans);font-size:13px;color:var(--muted)}
 .model .ctx{width:92px;text-align:right;font-family:var(--mono);font-size:13px;color:var(--muted)}
 .small-note{margin:12px 0 0;font-size:13px;line-height:1.6;color:var(--muted)}
 .keyinput{width:100%;max-width:560px;height:48px;padding:0 14px;background:var(--charcoal);border:1px solid var(--line);color:var(--paper);font-family:var(--mono);font-size:15px}
@@ -99,6 +103,8 @@ legend,.label-big{padding:0;margin-bottom:16px;font-size:22px;font-weight:700;le
 .help{margin:12px 0 0;max-width:620px;font-size:15px;line-height:1.6;color:var(--muted)}
 .go{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
 .go .muted{font-size:15px}
+.usage{margin:-32px 0 0;font-size:15px;line-height:1.6;color:var(--muted);max-width:720px}
+.usage .mono{color:var(--paper)}
 .error{margin:0;padding:14px 18px;background:var(--charcoal);border-left:3px solid var(--orange);font-size:15px;line-height:1.6;max-width:720px}
 pre.code{margin:0;padding:20px;background:var(--charcoal);font-family:var(--mono);font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word;color:var(--paper)}
 pre.code.dim{color:var(--muted)}

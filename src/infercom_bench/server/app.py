@@ -33,7 +33,14 @@ from pydantic import BaseModel, Field
 from .. import AIPERF_VERSION, DEFAULT_BASE_URL, __version__
 from ..catalogue import chat_models
 from ..runner import display_command
-from ..scenarios import SCENARIOS, build_steps, parse_own_prompts
+from ..scenarios import (
+    NO_CACHING,
+    SCENARIOS,
+    build_steps,
+    estimate_input_tokens,
+    estimate_output_tokens,
+    parse_own_prompts,
+)
 from .jobs import Job, JobQueue, QueueFull
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -82,6 +89,12 @@ async def limits(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "same-origin")
+    # The page keeps the visitor's key in sessionStorage: allow no script but our own.
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    )
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
@@ -210,6 +223,9 @@ async def commands(scenario: str, model: str):
             _commands[key] = {
                 "commands": [display_command(model, BASE_URL, s.args, Path(tmp)) for s in steps],
                 "requests": sum(s.total for s in steps),
+                "input_tokens": estimate_input_tokens(steps),
+                # Per request for own-prompts: the page multiplies by the visitor's prompt count.
+                "output_tokens": estimate_output_tokens(steps),
             }
     return _commands[key]
 
@@ -228,6 +244,9 @@ async def create_run(body: RunRequest, request: Request):
     model = next((m for m in await models() if m["id"] == body.model), None)
     if model is None:
         raise HTTPException(422, "This model is not in the live model list.")
+    if body.scenario == "prompt-caching" and not model.get("caching"):
+        tokens = (await commands(body.scenario, model["id"]))["input_tokens"] or 0
+        raise HTTPException(422, NO_CACHING.format(model=model["id"], tokens=tokens))
     key = body.api_key.strip()
     if not 8 <= len(key) <= 256 or any(c.isspace() for c in key):
         raise HTTPException(422, "Enter your Infercom API key.")

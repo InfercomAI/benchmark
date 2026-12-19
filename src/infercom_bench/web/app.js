@@ -9,8 +9,13 @@ document.getElementById("source-link").href = REPO_URL;
 
 let META = null;
 let MODELS = null;
-const setup = { scenario: "quick-check", model: null, prompts: null, promptCount: 0, fileName: "", error: "", busy: false };
+const setup = { scenario: "quick-check", model: null, prompts: null, promptCount: 0, fileName: "", error: "", note: "", busy: false };
 let pollTimer = null;
+// The visitor's key stays in this browser tab (sessionStorage: gone when the tab closes),
+// so a second test needs no new paste. Our server holds it only while a run uses it.
+const KEY_STORE = "infercom-bench:key";
+const storedKey = () => { try { return sessionStorage.getItem(KEY_STORE) || ""; } catch { return ""; } };
+const forgetKey = () => { try { sessionStorage.removeItem(KEY_STORE); } catch { /* storage off */ } };
 
 // -- formatting -------------------------------------------------------------
 
@@ -125,6 +130,16 @@ function renderSetup() {
   const sc = scenarioOf(setup.scenario);
   const own = sc.needs_file;
   const estimate = own ? 10 + 4 * Math.max(1, setup.promptCount) : sc.est_seconds;
+  // Prompt caching runs only on models that offer it: on the others it would use the
+  // visitor's tokens for a result we already know. The live price list says which ones.
+  const cachingOnly = sc.key === "prompt-caching";
+  const usable = MODELS.filter((m) => !cachingOnly || m.caching);
+  const current = MODELS.find((m) => m.id === setup.model);
+  if (cachingOnly && current && !current.caching && usable.length) {
+    setup.note = `${current.id} offers no prompt caching today, so we selected ${usable[0].id}.`;
+    setup.model = usable[0].id;
+  }
+  const blocked = cachingOnly && !usable.length;
   app.innerHTML = `
     <section class="hero">
       <p class="kicker">Infercom benchmark</p>
@@ -154,26 +169,34 @@ function renderSetup() {
         <fieldset>
           <legend>2. Model</legend>
           <div class="models">
-            ${MODELS.map((m) => `
-              <label class="model">
-                <input type="radio" name="model" value="${esc(m.id)}" ${m.id === setup.model ? "checked" : ""}>
-                <span class="id">${esc(m.id)}</span>
+            ${MODELS.map((m) => {
+              const off = cachingOnly && !m.caching;
+              return `
+              <label class="model${off ? " off" : ""}">
+                <input type="radio" name="model" value="${esc(m.id)}" ${m.id === setup.model && !off ? "checked" : ""} ${off ? "disabled" : ""}>
+                <span class="id">${esc(m.id)}${off ? '<span class="why">No prompt caching on this model today</span>' : ""}</span>
+                ${cachingOnly && m.caching ? '<span class="chip n-chip">Prompt caching</span>' : ""}
                 ${chip(m.eu)}
                 <span class="ctx">${esc(ctxLabel(m.context_length))}</span>
-              </label>`).join("")}
+              </label>`;
+            }).join("")}
           </div>
+          ${cachingOnly ? `<p class="help">Only models with prompt caching can run this test. On the others it would send about <span class="input-tokens">240,000</span> input tokens on your account and show no cache hits. Which models cache comes from the live price list: they have a price for cached input.</p>` : ""}
+          ${setup.note && cachingOnly ? `<p class="help" role="status">${esc(setup.note)}</p>` : ""}
+          ${blocked ? '<p class="error" role="alert">No model offers prompt caching today, so this test cannot run.</p>' : ""}
           <p class="small-note">Read live from ${esc(new URL(META.base_url).host)}/v1/models. Chat models only.</p>
         </fieldset>
         <div>
           <label for="key" class="label-big">3. Your API key</label>
           <input id="key" class="keyinput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Infercom API key">
-          <p class="help">Used for this run only. We never store or log it. This run sends <span id="req-count">${own ? Math.max(1, setup.promptCount) : "the scenario's"}</span> requests on your account. No key yet? <a href="https://cloud.infercom.ai">Create one in the Infercom Cloud portal</a>.</p>
+          <p class="help">Our server uses it for your runs only and never stores or logs it. Your browser keeps it in this tab until you close the tab, so the next test needs no new paste.${storedKey() ? ' <a href="#" id="forget-key">Forget my key</a>.' : ""} No key yet? <a href="https://cloud.infercom.ai">Create one in the Infercom Cloud portal</a>.</p>
         </div>
         ${setup.error ? `<p class="error" role="alert">${setup.error}</p>` : ""}
         <div class="go">
-          <button type="submit" class="btn primary big n-btn" ${setup.busy ? "disabled" : ""}>${setup.busy ? "Starting..." : `Run ${esc(sc.name.toLowerCase())}`}</button>
+          <button type="submit" class="btn primary big n-btn" ${setup.busy || blocked ? "disabled" : ""}>${setup.busy ? "Starting..." : `Run ${esc(sc.name.toLowerCase())}`}</button>
           <span class="muted">About ${duration(estimate)}. The result gets a permanent link.</span>
         </div>
+        <p class="usage" id="usage">On your account: <span class="mono" id="req-count">${own ? Math.max(1, setup.promptCount) : "..."}</span> requests, about <span class="mono" id="in-tokens">...</span> input tokens and up to <span class="mono" id="out-tokens">...</span> output tokens (reasoning counts as output). <a href="https://cloud.infercom.ai/plans/pricing">Prices per token</a>.</p>
       </form>
       <aside>
         <h2 class="section" style="margin:0">Run it yourself</h2>
@@ -193,12 +216,16 @@ function renderSetup() {
     </section>`;
 
   app.querySelectorAll("[data-scenario]").forEach((b) =>
-    b.addEventListener("click", () => { setup.scenario = b.dataset.scenario; setup.error = ""; renderSetupKeepKey(); }));
+    b.addEventListener("click", () => { setup.scenario = b.dataset.scenario; setup.error = ""; setup.note = ""; renderSetupKeepKey(); }));
   app.querySelectorAll('input[name="model"]').forEach((r) =>
-    r.addEventListener("change", () => { setup.model = r.value; renderSetupKeepKey(); }));
+    r.addEventListener("change", () => { setup.model = r.value; setup.note = ""; renderSetupKeepKey(); }));
   const file = document.getElementById("file");
   if (file) file.addEventListener("change", readPrompts);
   document.getElementById("setup-form").addEventListener("submit", submitRun);
+  const keyField = document.getElementById("key");
+  if (!keyField.value) keyField.value = storedKey();
+  const forget = document.getElementById("forget-key");
+  if (forget) forget.addEventListener("click", (e) => { e.preventDefault(); forgetKey(); keyField.value = ""; renderSetup(); });
   loadCommands(sc.key, setup.model);
 }
 
@@ -207,11 +234,12 @@ function renderSetupKeepKey() {
   const key = document.getElementById("key");
   const value = key ? key.value : "";
   renderSetup();
+  if (!value) return;
   document.getElementById("key").value = value;
 }
 
 function cliText(scenario, model) {
-  const version = META ? META.version : "1.0.1";
+  const version = META ? META.version : "1.0.2";
   const file = scenario === "own-prompts" ? " \\\n  --file my-prompts.jsonl" : "";
   return `pip install "git+${REPO_URL}@v${version}"\nexport INFERCOM_API_KEY=...\ninfercom-bench run ${scenario} \\\n  --model ${model}${file}`;
 }
@@ -222,11 +250,23 @@ async function loadCommands(scenario, model) {
     const out = await api(`/api/commands?scenario=${encodeURIComponent(scenario)}&model=${encodeURIComponent(model)}`);
     if (setup.scenario !== scenario || setup.model !== model) return;
     target.textContent = out.commands.map(wrapCommand).join("\n\n");
-    const count = document.getElementById("req-count");
-    if (count && scenario !== "own-prompts") count.textContent = out.requests;
+    const own = scenario === "own-prompts";
+    const n = Math.max(1, setup.promptCount);
+    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    set("req-count", own ? String(n) : String(out.requests));
+    // Own prompts: about 4 characters per token, plus the chat template.
+    const input = own ? (setup.prompts ? Math.round(setup.prompts.length / 4) + 20 * n : null) : out.input_tokens;
+    set("in-tokens", input ? roundTokens(input) : "-");
+    set("out-tokens", roundTokens(own ? out.output_tokens * n : out.output_tokens));
+    app.querySelectorAll(".input-tokens").forEach((el) => { if (out.input_tokens) el.textContent = roundTokens(out.input_tokens); });
   } catch {
     target.textContent = "Not available right now.";
   }
+}
+
+function roundTokens(n) {
+  if (n < 1000) return String(Math.max(10, Math.round(n / 10) * 10));
+  return (Math.round(n / 1000) * 1000).toLocaleString("en-US");
 }
 
 function wrapCommand(cmd) {
@@ -267,6 +307,7 @@ async function submitRun(e) {
       body: JSON.stringify({ scenario: sc.key, model: setup.model, api_key: apiKey, prompts: sc.needs_file ? setup.prompts : null }),
     });
     sessionStorage.setItem("ctl:" + job.id, job.control);
+    try { sessionStorage.setItem(KEY_STORE, apiKey); } catch { /* storage off: paste again next time */ }
     setup.busy = false;
     setup.prompts = null; setup.promptCount = 0; setup.fileName = "";
     go("/r/" + job.id);
@@ -303,6 +344,8 @@ async function showRun(id) {
   else if (view.state === "running") renderRunning(view);
   else if (view.state === "done" && view.result && view.result.status === "done") renderResult(view.result);
   else renderEnded(view);
+  // A rejected key will not work next time either.
+  if (view.error === "The API key was not accepted (HTTP 401)." || (view.result && view.result.error === "The API key was not accepted (HTTP 401).")) forgetKey();
   if (view.state === "queued" || view.state === "running") {
     pollTimer = setTimeout(() => showRun(id), view.state === "queued" ? 2000 : 1500);
   }

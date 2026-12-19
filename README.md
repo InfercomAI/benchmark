@@ -12,9 +12,9 @@ your own machine. From your machine, the network time in the results is yours.
 Python 3.11 to 3.13.
 
 ```bash
-pip install "git+https://github.com/InfercomAI/benchmark@v1.0.1"
+pip install "git+https://github.com/InfercomAI/benchmark@v1.0.2"
 export INFERCOM_API_KEY=...          # from https://cloud.infercom.ai
-infercom-bench list                  # scenarios and live models
+infercom-bench list                  # scenarios, live models, which ones cache prompts
 infercom-bench run quick-check --model gpt-oss-120b --out result.json
 ```
 
@@ -24,7 +24,7 @@ infercom-bench run quick-check --model gpt-oss-120b --out result.json
 |---|---|---|
 | `quick-check` | How fast does one answer start, and how fast does it stream? | 2 warm-up + 8 measured, 1,000 in / 500 out tokens |
 | `long-context` | How long do I wait when I send a large document? | 2 each at 4,000, 32,000 and 100,000 input tokens, 200 out. Lengths that do not fit the model's context are skipped |
-| `prompt-caching` | How much faster is a request when the prompt starts the same way? | 13 requests with the same long start (about 18,500 tokens, unique to the run) and a different short question |
+| `prompt-caching` | How much faster is a request when the prompt starts the same way? | 13 requests with the same long start (about 18,500 tokens, unique to the run) and a different short question. Only on models with a price for cached input in the live model list; on others the CLI stops unless you add `--force` |
 | `own-prompts` | How fast is it with my real prompts? | Your JSONL file, up to 20 lines: `{"prompt": "..."}` |
 
 All requests run one at a time (concurrency 1), streaming, against
@@ -61,8 +61,12 @@ uvicorn infercom_bench.server.app:app --port 8000
 
 Or build the `Dockerfile`. One aiperf run needs about 1 GB of memory, so the site
 runs `MAX_PARALLEL` runs at once (default 1) and puts the others in a line with a
-waiting page. A visitor's API key is held in memory for that run only. It is never
-written to disk or to a log, and it is not part of the saved result. Prompts from
+waiting page. The server holds a visitor's API key in memory for that run only. It is
+never written to disk or to a log, and it is not part of the saved result. The page
+keeps the key in the browser tab (sessionStorage, gone when the tab closes) so a
+second test needs no new paste, and a strict Content Security Policy allows no script
+but the page's own. Before each run the page shows the requests and the input and
+output tokens the run will use. Prompts from
 `own-prompts` are deleted with the run's work folder.
 
 | Setting | Default | Meaning |

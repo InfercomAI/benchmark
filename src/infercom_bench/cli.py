@@ -13,7 +13,7 @@ from pathlib import Path
 from . import DEFAULT_BASE_URL, __version__
 from .catalogue import chat_models
 from .runner import run_scenario
-from .scenarios import SCENARIOS, parse_own_prompts
+from .scenarios import NO_CACHING, SCENARIOS, build_steps, estimate_input_tokens, parse_own_prompts
 
 
 def _fmt(value, unit="", digits=0):
@@ -61,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--base-url", default=DEFAULT_BASE_URL)
     run.add_argument("--out", default="result.json", help="Where to write the full result (JSON)")
     run.add_argument("--keep", help="Keep aiperf's own output files in this folder")
+    run.add_argument("--force", action="store_true", help="Run prompt-caching on a model without prompt caching")
 
     args = parser.parse_args(argv)
 
@@ -70,7 +71,8 @@ def main(argv: list[str] | None = None) -> int:
         print()
         for m in chat_models():
             where = "EU sovereign" if m["eu"] else "processed outside the EU"
-            print(f"{m['id']:24} {where}")
+            caching = "prompt caching" if m.get("caching") else ""
+            print(f"{m['id']:24} {where:26} {caching}")
         return 0
 
     api_key = os.environ.get("INFERCOM_API_KEY")
@@ -80,6 +82,12 @@ def main(argv: list[str] | None = None) -> int:
     models = {m["id"]: m for m in chat_models(args.base_url)}
     if args.model not in models:
         print(f"Unknown model {args.model}. Run: infercom-bench list", file=sys.stderr)
+        return 2
+    if args.scenario == "prompt-caching" and not models[args.model].get("caching") and not args.force:
+        with tempfile.TemporaryDirectory() as tmp:
+            steps = build_steps(args.scenario, context_length=models[args.model]["context_length"], workdir=Path(tmp))
+        print(NO_CACHING.format(model=args.model, tokens=estimate_input_tokens(steps)), file=sys.stderr)
+        print("Add --force to run it anyway.", file=sys.stderr)
         return 2
     prompts = None
     if SCENARIOS[args.scenario].needs_file:

@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 
 KEY = "test-key-1234567890"
 MODELS = [
-    {"id": "gpt-oss-120b", "eu": True, "context_length": 131072, "reasoning": True},
-    {"id": "MiniMax-M3.1-Flash", "eu": False, "context_length": 1000000, "reasoning": True},
+    {"id": "gpt-oss-120b", "eu": True, "context_length": 131072, "reasoning": True, "caching": False},
+    {"id": "MiniMax-M3.1-Flash", "eu": False, "context_length": 1000000, "reasoning": True, "caching": True},
 ]
 
 
@@ -136,3 +136,29 @@ def test_own_prompts_are_validated(server):
     job = post(client, "8.8.8.8", scenario="own-prompts", prompts='{"prompt":"hello"}').json()
     wait_for(client, job["id"], {"done"})
     assert seen["MiniMax-M3.1-Flash"]["prompts"] == ["hello"]
+
+
+def test_prompt_caching_only_on_caching_models(server):
+    client, *_ = server
+    refused = post(client, "9.9.9.1", scenario="prompt-caching", model="gpt-oss-120b")
+    assert refused.status_code == 422
+    assert "no prompt caching" in refused.json()["detail"]
+    assert "241,150" in refused.json()["detail"]
+    job = post(client, "9.9.9.2", scenario="prompt-caching", model="MiniMax-M3.1-Flash").json()
+    wait_for(client, job["id"], {"done"})
+
+
+def test_usage_estimates(server):
+    client, *_ = server
+    quick = client.get("/api/commands", params={"scenario": "quick-check", "model": "gpt-oss-120b"}).json()
+    assert (quick["requests"], quick["input_tokens"], quick["output_tokens"]) == (10, 10000, 5000)
+    long = client.get("/api/commands", params={"scenario": "long-context", "model": "gpt-oss-120b"}).json()
+    assert (long["requests"], long["input_tokens"], long["output_tokens"]) == (6, 272000, 1200)
+    own = client.get("/api/commands", params={"scenario": "own-prompts", "model": "gpt-oss-120b"}).json()
+    assert own["input_tokens"] is None and own["output_tokens"] == 500
+
+
+def test_security_headers(server):
+    client, *_ = server
+    csp = client.get("/").headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp
