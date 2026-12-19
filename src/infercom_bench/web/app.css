@@ -177,9 +177,15 @@ figure.chart .title{font-size:22px;font-weight:700;letter-spacing:-.02em}
 .bars .s{position:absolute;left:50%;width:64%;max-width:72px;transform:translateX(-50%);height:2px;background:var(--paper);box-shadow:0 0 0 1px var(--ink)}
 .axis{margin-left:64px}
 .ticks{display:flex;margin-top:8px}
-.ticks span{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:var(--mono);font-size:13px;color:var(--muted);text-align:center}
+.ticks span{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:var(--mono);font-size:13px;color:var(--muted);text-align:center}
 .ticks .hit{color:var(--paper)}
-.tip{margin:16px 0 0;min-height:22px;font-family:var(--mono);font-size:15px}
+.tip{margin:16px 0 0;min-height:22px;font-family:var(--mono);font-size:15px;color:var(--muted)}
+.plot .float{position:absolute;z-index:2;transform:translateX(-50%);width:max-content;max-width:100%;padding:8px 12px;background:var(--charcoal);box-shadow:0 0 0 1px var(--line);font-family:var(--mono);font-size:13px;line-height:1.5;color:var(--paper);pointer-events:none;white-space:normal;text-align:center}
+@media (max-width:600px){
+  .plot,.axis{margin-left:48px}
+  .grid span{left:-48px}
+  .ticks span{min-width:0;font-size:11px;overflow-wrap:anywhere}
+}
 
 .cols{display:flex;flex-wrap:wrap;gap:48px;margin-top:64px;align-items:flex-start}
 .cols>section{flex:1 1 460px;min-width:0;display:flex;flex-direction:column;gap:14px}

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "infercom-bench"
-version = "1.0.4"
+version = "1.0.5"
 description = "Infercom benchmark: workload scenarios for api.infercom.ai, measured with NVIDIA aiperf"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

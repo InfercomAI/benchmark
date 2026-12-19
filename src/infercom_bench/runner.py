@@ -137,7 +137,9 @@ async def run_scenario(
                         "total": total,
                         "step": step.label,
                         "rows": rows,
-                        "done_steps": results,
+                        # A copy: the list grows when this step ends, while the view
+                        # still holds this step's rows; the page would count them twice.
+                        "done_steps": list(results),
                     },
                 )
         finally:
@@ -166,7 +168,7 @@ async def run_scenario(
             status, error = "failed", measured[0]["error"]
             break
 
-    await _maybe(on_progress, {"done": done_before, "total": total, "step": None, "rows": [], "done_steps": results})
+    await _maybe(on_progress, {"done": done_before, "total": total, "step": None, "rows": [], "done_steps": list(results)})
     return {
         "schema": 1,
         "scenario": scenario,

@@ -12,7 +12,7 @@ let MODELS = null;
 const MAX_PROMPTS = 20;
 const MAX_PROMPT_CHARS = 60000;
 // Own prompts: one box per request. A file only fills the boxes, so the visitor sees what is sent.
-const setup = { scenario: "quick-check", model: null, items: [""], ownNote: "", cmdOut: null, error: "", note: "", busy: false };
+const setup = { scenario: "quick-check", model: null, items: [""], ownNote: "", cmdOut: null, error: "", note: "", focus: "", busy: false };
 
 function filledPrompts() {
   return setup.items.filter((t) => t.trim());
@@ -216,7 +216,7 @@ function renderSetup() {
           <button type="submit" class="btn primary big n-btn" ${setup.busy || blocked ? "disabled" : ""}>${setup.busy ? "Starting..." : `Run ${esc(sc.name.toLowerCase())}`}</button>
           <span class="muted">About <span id="est">${duration(estimate)}</span>. The result gets a permanent link.</span>
         </div>
-        <p class="usage" id="usage">On your account: <span class="mono" id="req-count">${own ? Math.max(1, filledPrompts().length) : "..."}</span> requests, about <span class="mono" id="in-tokens">...</span> input tokens and up to <span class="mono" id="out-tokens">...</span> output tokens (reasoning counts as output). <a href="https://cloud.infercom.ai/plans/pricing">Prices per token</a>.</p>
+        <p class="usage" id="usage"><span id="usage-line">On your account: <span class="mono" id="req-count">...</span> <span id="req-word">requests</span>, about <span class="mono" id="in-tokens">...</span> input tokens and up to <span class="mono" id="out-tokens">...</span> output tokens (reasoning counts as output).</span><span id="usage-empty" hidden>Type a prompt to see how many requests and tokens the run uses on your account.</span> <a href="https://cloud.infercom.ai/plans/pricing">Prices per token</a>.</p>
       </form>
       <aside>
         <h2 class="section" style="margin:0">Run it yourself</h2>
@@ -240,6 +240,18 @@ function renderSetup() {
   app.querySelectorAll('input[name="model"]').forEach((r) =>
     r.addEventListener("change", () => { setup.model = r.value; setup.note = ""; renderSetupKeepKey(); }));
   if (own) bindPrompts();
+  // An error disappears as soon as the visitor fixes the field it names.
+  app.querySelector("#setup-form").addEventListener("input", () => {
+    if (!setup.error) return;
+    setup.error = "";
+    const err = app.querySelector("#setup-form > .error");
+    if (err) err.remove();
+  });
+  if (setup.focus) {
+    const target = setup.focus === "key" ? document.getElementById("key") : app.querySelector(".prompts textarea");
+    setup.focus = "";
+    if (target) { target.scrollIntoView({ block: "center" }); target.focus({ preventScroll: true }); }
+  }
   if (setup.cmdKey !== sc.key + "|" + setup.model) setup.cmdOut = null;
   updateUsage();
   document.getElementById("setup-form").addEventListener("submit", submitRun);
@@ -290,12 +302,20 @@ function updateUsage() {
   const out = setup.cmdOut;
   const own = setup.scenario === "own-prompts";
   const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  const requests = (n) => { set("req-count", n.toLocaleString("en-US")); set("req-word", n === 1 ? "request" : "requests"); };
+  const line = document.getElementById("usage-line");
+  const empty = document.getElementById("usage-empty");
   if (own) {
     const filled = filledPrompts();
     const n = Math.max(1, filled.length);
     set("own-count", `${filled.length} of ${MAX_PROMPTS}`);
     set("est", duration(ownSeconds()));
-    set("req-count", String(n));
+    if (line) line.hidden = !filled.length;
+    if (empty) empty.hidden = !!filled.length;
+    requests(n);
+    // The command on the right shows one request per prompt.
+    const cmd = document.getElementById("aiperf-cmd");
+    if (cmd && out) cmd.textContent = cmd.textContent.replace(/--request-count \d+/, `--request-count ${n}`);
     // About 4 characters per token, plus the chat template. MiniMax-M3.1-Flash added
     // about 190 tokens per request (2026-12-19), so we count 200: better high than low.
     const chars = filled.reduce((sum, t) => sum + t.length, 0);
@@ -303,8 +323,10 @@ function updateUsage() {
     if (out) set("out-tokens", roundTokens(out.output_tokens * n));
     return;
   }
+  if (line) line.hidden = false;
+  if (empty) empty.hidden = true;
   if (!out) return;
-  set("req-count", String(out.requests));
+  requests(out.requests);
   set("in-tokens", out.input_tokens ? roundTokens(out.input_tokens) : "-");
   set("out-tokens", roundTokens(out.output_tokens));
 }
@@ -389,8 +411,8 @@ async function submitRun(e) {
   const apiKey = keyInput.value.trim();
   const sc = scenarioOf(setup.scenario);
   setup.error = "";
-  if (!apiKey) setup.error = "Enter your Infercom API key.";
-  else if (sc.needs_file && !filledPrompts().length) setup.error = "Type at least one prompt, or load them from a file.";
+  if (!apiKey) { setup.error = "Enter your Infercom API key."; setup.focus = "key"; }
+  else if (sc.needs_file && !filledPrompts().length) { setup.error = "Type at least one prompt, or load them from a file."; setup.focus = "prompt"; }
   if (setup.error) { renderSetupKeepKey(); return; }
 
   setup.busy = true;
@@ -578,21 +600,40 @@ function stopTicker() {
   runStarted = 0;
 }
 
-function progressRow(r, n, multi) {
+// A value cell: measured values in orange, a missing value as a grey dash.
+function valueCell(text, measuredValue) {
+  if (text === "-") return '<td class="num muted">-</td>';
+  return `<td class="num${measuredValue ? " client" : ""}">${text}</td>`;
+}
+
+// ended: the run is over, so server values that did not come will not come.
+function progressRow(r, n, multi, ended = false) {
   const warm = r.phase === "warmup";
   const cls = warm ? ' class="dim"' : "";
-  const c = warm ? "" : " client";
+  const server = r.error ? "-" : r.server.reported ? dash(secs(r.server.ttft_ms)) : ended ? "-" : null;
   return `<tr${cls}><th scope="row" class="num">${n}</th>${multi ? `<td>${esc(r.step || "")}</td>` : ""}
     <td>${warm ? "Warm-up" : "Measured"}</td>
-    <td class="num${c}">${r.error ? "-" : dash(secs(r.ttft_ms))}</td>
-    <td class="num">${r.error ? "-" : r.server.reported ? dash(secs(r.server.ttft_ms)) : '<span class="muted">at the end</span>'}</td>
-    <td class="num${c}">${r.error ? "-" : dash(int(r.tps))}</td>
+    ${valueCell(r.error ? "-" : dash(secs(r.ttft_ms)), !warm)}
+    ${server === null ? '<td class="num"><span class="muted">at the end</span></td>' : valueCell(server, false)}
+    ${valueCell(r.error ? "-" : dash(int(r.tps)), !warm)}
     <td>${r.error ? esc(r.error) : warm ? "Not counted" : "Done"}</td></tr>`;
 }
 
 function renderEnded(view) {
   const stopped = view.state === "stopped";
   const result = view.result;
+  const why = view.error || (result && result.error) || "";
+  if (why.startsWith("The API key was not accepted")) {
+    app.innerHTML = `
+    <section class="hero tight">
+      ${runTags(view)}
+      <h1>Your API key was <span class="accent">not accepted</span></h1>
+      <p class="lead">The API answered HTTP 401 to the first request, so we stopped the run at once. A rejected request uses no tokens. Check the key in the Infercom Cloud portal, then paste it again.</p>
+      <div class="actions"><a class="btn primary n-btn" href="/" data-nav data-focus="key">Enter your key again</a><a class="btn ghost n-btn" href="https://cloud.infercom.ai">Open the Infercom Cloud portal</a></div>
+    </section>`;
+    app.querySelector("[data-focus]").addEventListener("click", () => { setup.focus = "key"; });
+    return;
+  }
   const rows = result ? result.steps.flatMap((s) => s.requests.map((r) => ({ ...r, step: s.label }))) : [];
   const multi = result && result.steps.length > 1;
   app.innerHTML = `
@@ -605,7 +646,7 @@ function renderEnded(view) {
     <div class="tablewrap">
       <table class="t" style="min-width:640px">
         <thead><tr><th scope="col">Request</th>${multi ? '<th scope="col">Input</th>' : ""}<th scope="col">Phase</th><th scope="col">TTFT, client</th><th scope="col">TTFT, server</th><th scope="col">Tokens/s</th><th scope="col">Status</th></tr></thead>
-        <tbody>${rows.map((r, i) => progressRow(r, i + 1, multi)).join("")}</tbody>
+        <tbody>${rows.map((r, i) => progressRow(r, i + 1, multi, true)).join("")}</tbody>
       </table>
     </div>` : ""}
     <p class="note">This result is not saved. Only completed runs get a permanent link.</p>
@@ -712,12 +753,11 @@ function basicBody(r) {
 
 function requestRow(x) {
   const warm = x.phase === "warmup";
-  const c = warm ? "" : " client";
   if (x.error) return `<tr class="dim"><th scope="row" class="num">${x.n}</th><td colspan="6">${esc(x.error)}</td></tr>`;
   return `<tr${warm ? ' class="dim"' : ""}><th scope="row" class="num">${x.n}${warm ? " <span class=\"muted\">warm-up</span>" : ""}</th>
-    <td class="num${c}">${dash(secs(x.ttft_ms))}</td><td class="num">${dash(secs(x.server.ttft_ms))}</td>
-    <td class="num${c}">${dash(int(x.tps))}</td><td class="num">${dash(int(x.server.tps))}</td>
-    <td class="num${c}">${dash(secs(x.latency_ms))}</td><td class="num">${int(x.input_tokens)} / ${int(x.output_tokens)}</td></tr>`;
+    ${valueCell(dash(secs(x.ttft_ms)), !warm)}${valueCell(dash(secs(x.server.ttft_ms)), false)}
+    ${valueCell(dash(int(x.tps)), !warm)}${valueCell(dash(int(x.server.tps)), false)}
+    ${valueCell(dash(secs(x.latency_ms)), !warm)}<td class="num">${int(x.input_tokens)} / ${int(x.output_tokens)}</td></tr>`;
 }
 
 function longContextBody(r) {
@@ -831,20 +871,26 @@ function methodAndCommand(r) {
 
 // -- chart --------------------------------------------------------------------
 
+// The lowest round top above the highest value, with 3 or 4 grid steps:
+// 3.08 s gets a 4 s top (4 x 1 s), not 6 s.
 function niceTop(max) {
-  if (!isNum(max) || max <= 0) return { top: 1, step: 1 / 3 };
-  const raw = max / 3;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((v) => v >= raw);
-  return { top: step * 3, step };
+  if (!isNum(max) || max <= 0) return { top: 1, step: 1 / 3, steps: 3 };
+  let best = null;
+  for (const steps of [3, 4]) {
+    const raw = max / steps;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((v) => v >= raw);
+    if (!best || step * steps < best.top) best = { top: step * steps, step, steps };
+  }
+  return best;
 }
 
 function chart(title, bars, withServer) {
   const values = bars.flatMap((b) => [b.client, b.server]).filter(isNum).map((v) => v / 1000);
-  const { top, step } = niceTop(Math.max(...values, 0));
-  const digits = step < 0.1 ? 2 : step < 1 ? 1 : 0;
-  const grid = [3, 2, 1, 0].map((k) =>
-    `<div class="grid${k === 0 ? " base" : ""}" style="bottom:${(k / 3) * 100}%" aria-hidden="true"><span>${(k * step).toFixed(k === 0 ? 0 : digits)} s</span></div>`).join("");
+  const { top, step, steps } = niceTop(Math.max(...values, 0));
+  const digits = step < 0.1 ? 2 : step < 1 ? (Number.isInteger(step * 10) ? 1 : 2) : Number.isInteger(step) ? 0 : 1;
+  const grid = Array.from({ length: steps + 1 }, (_, i) => steps - i).map((k) =>
+    `<div class="grid${k === 0 ? " base" : ""}" style="bottom:${(k / steps) * 100}%" aria-hidden="true"><span>${(k * step).toFixed(k === 0 ? 0 : digits)} s</span></div>`).join("");
   const pct = (ms) => (isNum(ms) ? Math.min(100, (ms / 1000 / top) * 100) : 0);
   const defaultTip = "Point at a bar to see its values.";
   return `
@@ -855,8 +901,9 @@ function chart(title, bars, withServer) {
       </figcaption>
       <div class="plot" data-default="${esc(defaultTip)}">
         ${grid}
+        <div class="float" aria-hidden="true" hidden></div>
         <div class="bars">
-          ${bars.map((b, i) => `<button type="button" data-i="${i}" data-tip="${esc(b.tip)}" aria-label="${esc(b.tip)}">
+          ${bars.map((b, i) => `<button type="button" data-i="${i}" data-h="${pct(b.client).toFixed(1)}" data-tip="${esc(b.tip)}" aria-label="${esc(b.tip)}">
             <span class="b" style="height:${pct(b.client).toFixed(1)}%"></span>
             ${withServer && isNum(b.server) ? `<span class="s" style="bottom:${pct(b.server).toFixed(1)}%"></span>` : ""}
           </button>`).join("")}
@@ -870,11 +917,21 @@ function chart(title, bars, withServer) {
     </figure>`;
 }
 
+// The values show in a box just above the bar, where the visitor looks.
 function bindChart(plot) {
-  const tip = plot.parentElement.querySelector(".tip");
-  const reset = () => { tip.textContent = plot.dataset.default; };
+  const float = plot.querySelector(".float");
+  const reset = () => { float.hidden = true; };
   plot.querySelectorAll("button[data-tip]").forEach((b) => {
-    const show = () => { tip.textContent = b.dataset.tip; };
+    const show = () => {
+      float.textContent = b.dataset.tip;
+      float.hidden = false;
+      const center = b.offsetLeft + b.offsetWidth / 2;
+      // Keep the box inside the plot at both ends.
+      const half = float.offsetWidth / 2;
+      const left = Math.max(half, Math.min(plot.clientWidth - half, center));
+      float.style.left = left + "px";
+      float.style.bottom = `calc(${b.dataset.h}% + 10px)`;
+    };
     b.addEventListener("mouseenter", show);
     b.addEventListener("focus", show);
     b.addEventListener("mouseleave", reset);
