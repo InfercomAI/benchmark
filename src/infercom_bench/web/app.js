@@ -728,15 +728,63 @@ function tile(label, value, sub, server, cls = "client") {
 
 const LEGEND_NOTE = `<p class="note"><span class="client">Orange</span>: measured by aiperf on the client, network included. White: reported by the server in each API response. The difference is the time between our client and the model server: Infercom\'s API gateway, the forwarding to the processing region for models outside the EU, and any wait before the model starts. Network transfer is a small part.</p>`;
 
+const median = (values) => {
+  const v = values.filter(isNum).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+
+// Start times sometimes fall into two clear groups (for example 0.2 s and 1.1 s).
+// A single median then lies between them, at a time no request had, so the page
+// shows both groups. A split counts when each group holds at least 2 requests and
+// a quarter of them, and the slow group starts at least 0.3 s and twice as late.
+function ttftGroups(rows) {
+  const v = rows.filter((x) => isNum(x.ttft_ms)).sort((a, b) => a.ttft_ms - b.ttft_ms);
+  const minSize = Math.max(2, Math.ceil(v.length / 4));
+  let best = null;
+  for (let i = minSize; i <= v.length - minSize; i++) {
+    const lo = v[i - 1].ttft_ms, hi = v[i].ttft_ms;
+    if (hi - lo >= 300 && hi >= 2 * lo && (!best || hi - lo > best.gap)) best = { i, gap: hi - lo };
+  }
+  if (!best) return null;
+  // The total time per request follows the same split: the slow start adds to it.
+  const group = (part) => ({
+    n: part.length,
+    client: median(part.map((x) => x.ttft_ms)),
+    server: median(part.map((x) => x.server.ttft_ms)),
+    total: median(part.map((x) => x.latency_ms)),
+    serverTotal: median(part.map((x) => x.server.latency_ms)),
+  });
+  return { total: v.length, fast: group(v.slice(0, best.i)), slow: group(v.slice(best.i)) };
+}
+
+function groupsTile(g, label, client, server, sub) {
+  const srv = isNum(g.fast[server]) && isNum(g.slow[server]) ? `${secs(g.fast[server])} and ${secs(g.slow[server])}` : "not reported";
+  return `<div>
+    <p class="k">${esc(label)}</p>
+    <p class="v client split"><span>${secs(g.fast[client])}<small>${g.fast.n} of ${g.total}</small></span><span>${secs(g.slow[client])}<small>${g.slow.n} of ${g.total}</small></span></p>
+    <p class="sub">${esc(sub)}</p>
+    <p class="srv">${esc(srv)} <span>reported by the server</span></p>
+  </div>`;
+}
+
+function groupsNote(g) {
+  const serverToo = isNum(g.fast.server) && isNum(g.slow.server) && g.slow.server >= 2 * g.fast.server;
+  return `<p class="note">The start times fall into two groups: ${g.fast.n} of ${g.total} requests started after about ${secs(g.fast.client)}, ${g.slow.n} of ${g.total} after about ${secs(g.slow.client)}. We show both groups, because one median would lie between them, at a time no request had.${serverToo ? " The server values split the same way, so the slower requests spent the extra time on the server side." : ""}</p>`;
+}
+
 function basicBody(r) {
   const s = r.summary;
   const rows = measured(r);
+  const groups = ttftGroups(rows);
   return `
     <section aria-label="Headline numbers" class="headline">
-      ${tile("Time to first token, median", secs(s.ttft_ms), `p90 ${secs(s.ttft_p90_ms)} - client, network included`, secs(s.server_ttft_ms))}
+      ${groups ? groupsTile(groups, "Time to first token, two groups", "client", "server", "median of each group - client, network included") : tile("Time to first token, median", secs(s.ttft_ms), `p90 ${secs(s.ttft_p90_ms)} - client, network included`, secs(s.server_ttft_ms))}
       ${tile("Output speed for one user, median", tps(s.tps), "after the first token - client", tps(s.server_tps))}
-      ${tile("Total time per request, median", secs(s.latency_ms), `${int(s.output_tokens)} output tokens - client`, secs(s.server_latency_ms))}
+      ${groups ? groupsTile(groups, "Total time per request, same groups", "total", "serverTotal", `up to ${int(s.output_tokens)} output tokens - client`) : tile("Total time per request, median", secs(s.latency_ms), `${int(s.output_tokens)} output tokens - client`, secs(s.server_latency_ms))}
     </section>
+    ${groups ? groupsNote(groups) : ""}
     ${LEGEND_NOTE}
     ${chart("Time to first token, per request", rows.map((x) => ({
       label: String(x.n), client: x.ttft_ms, server: x.server.ttft_ms,

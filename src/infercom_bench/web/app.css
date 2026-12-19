@@ -154,6 +154,8 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:15px}
 .headline .k{margin:0 0 14px;font-size:15px;color:var(--muted)}
 .headline .v{margin:0;font-family:var(--mono);font-size:clamp(38px,4.2vw,60px);font-weight:500;letter-spacing:-.05em;line-height:1}
 .headline .v.word{font-size:28px;letter-spacing:-.02em}
+.headline .v.split{display:grid;gap:8px;font-size:clamp(30px,3.2vw,44px)}
+.headline .v.split small{margin-left:14px;font-size:13px;letter-spacing:0;color:var(--muted)}
 .headline .sub{margin:10px 0 0;font-family:var(--mono);font-size:13px;line-height:1.5;color:var(--muted)}
 .headline .srv{margin:20px 0 0;font-family:var(--mono);font-size:22px;font-weight:500}
 .headline .srv span{font-family:var(--sans);font-size:13px;font-weight:400;color:var(--muted)}

@@ -12,7 +12,7 @@ your own machine. From your machine, the network time in the results is yours.
 Python 3.11 to 3.13.
 
 ```bash
-pip install "git+https://github.com/InfercomAI/benchmark@v1.0.6"
+pip install "git+https://github.com/InfercomAI/benchmark@v1.0.7"
 export INFERCOM_API_KEY=...          # from https://cloud.infercom.ai
 infercom-bench list                  # scenarios, live models, which ones cache prompts
 infercom-bench run quick-check --model gpt-oss-120b --out result.json
