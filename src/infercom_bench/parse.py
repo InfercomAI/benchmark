@@ -14,6 +14,7 @@ from pathlib import Path
 RECORDS = "profile_export.jsonl"
 RAW = "profile_export_raw.jsonl"
 KEY_REJECTED = "The API key was not accepted (HTTP 401)."
+RATE_LIMITED = "Your account reached a rate limit on this model (HTTP 429)."
 
 
 def _lines(path: Path):
@@ -84,7 +85,10 @@ def error_text(error: dict) -> str:
     if code == 401:
         return KEY_REJECTED
     if code == 429:
-        return "This API key reached a rate limit (HTTP 429)."
+        # Before SambaStack 3.0.1 a full model queue also answers 429; that is not the account's limit.
+        if any(w in str(message).lower() for w in ("queue", "overloaded", "capacity")):
+            return "The model was busy and did not accept the request (HTTP 429)."
+        return RATE_LIMITED
     if code == 503:
         return "The model was busy and did not accept the request (HTTP 503)."
     text = str(message).strip()

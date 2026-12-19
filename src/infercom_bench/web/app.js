@@ -634,6 +634,17 @@ function renderEnded(view) {
     app.querySelector("[data-focus]").addEventListener("click", () => { setup.focus = "key"; });
     return;
   }
+  if (why.startsWith("Your account reached a rate limit")) {
+    app.innerHTML = `
+    <section class="hero tight">
+      ${runTags(view)}
+      <h1>Your account reached a <span class="accent">rate limit</span></h1>
+      <p class="lead">The API answered HTTP 429: this test needs more requests than your account's tier allows on this model, per minute or per day. We stopped the run. Rejected requests use no tokens.</p>
+      <p class="lead">Higher tiers have higher limits and are served first on shared capacity. Or choose a model with more room for your tier, or try again later.</p>
+      <div class="actions"><a class="btn primary n-btn" href="https://cloud.infercom.ai/plans/pricing" target="_blank" rel="noopener">Compare the plans</a><a class="btn ghost n-btn" href="/" data-nav>Choose another model</a></div>
+    </section>`;
+    return;
+  }
   const rows = result ? result.steps.flatMap((s) => s.requests.map((r) => ({ ...r, step: s.label }))) : [];
   const multi = result && result.steps.length > 1;
   app.innerHTML = `

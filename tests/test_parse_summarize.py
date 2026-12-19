@@ -120,3 +120,11 @@ def test_caching_prompt_is_unique_per_run(tmp_path):
     first_b = (tmp_path / "b" / "shared-start.txt").read_text()[:30]
     assert first_a != first_b
     assert a[0].measured == 13 and b[0].measured == 13
+
+
+def test_429_rate_limit_and_busy_queue_are_told_apart():
+    limit = {"code": 429, "message": json.dumps({"error": {"message": "Rate limit exceeded: 5 requests per minute"}})}
+    assert parse.error_text(limit) == parse.RATE_LIMITED
+    full = {"code": 429, "message": json.dumps({"error": {"message": "Model queue is full, please retry"}})}
+    assert parse.error_text(full) == "The model was busy and did not accept the request (HTTP 429)."
+    assert parse.error_text({"code": 401, "message": "Unauthorized"}) == parse.KEY_REJECTED

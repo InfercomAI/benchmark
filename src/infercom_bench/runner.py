@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from . import AIPERF_VERSION, DEFAULT_BASE_URL, __version__
-from .parse import KEY_REJECTED, count_records, read_step
+from .parse import KEY_REJECTED, RATE_LIMITED, count_records, read_step
 from .scenarios import SCENARIOS, build_steps
 from .summarize import summarize
 
@@ -124,9 +124,10 @@ async def run_scenario(
                     status, error = "failed", f"The step took longer than {int(step_timeout)} seconds and was stopped."
                     break
                 rows = read_step(outdir)
-                rejected = next((r["error"] for r in rows if r["error"] == KEY_REJECTED), None)
+                rejected = next((r["error"] for r in rows if r["error"] in (KEY_REJECTED, RATE_LIMITED)), None)
                 if rejected:
-                    # A rejected key will not start to work: stop at once, do not use up time.
+                    # A rejected key will not start to work, and a rate-limited account would only
+                    # collect more rejections: stop at once, do not use up time or tokens.
                     _kill(proc)
                     status, error = "failed", rejected
                     break
@@ -158,6 +159,11 @@ async def run_scenario(
         results.append({"key": step.key, "label": step.label, "params": step.params, "requests": rows})
         done_before += step.total
         if status != "done":
+            break
+        # The step can end between two checks: look once more at the finished rows.
+        rejected = next((r["error"] for r in rows if r["error"] in (KEY_REJECTED, RATE_LIMITED)), None)
+        if rejected:
+            status, error = "failed", rejected
             break
         measured = [r for r in rows if r["phase"] != "warmup"]
         if not measured:

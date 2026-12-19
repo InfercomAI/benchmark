@@ -109,6 +109,23 @@ def test_rate_limit(server):
     assert post(client, "4.4.4.4").status_code == 429
 
 
+def test_full_line_is_refused_with_a_message(server):
+    client, app_module, *_ = server
+    app_module.queue.max_waiting = 1
+    running = post(client, "6.6.6.1").json()
+    wait_for(client, running["id"], {"running"})
+    waiting = post(client, "6.6.6.2").json()
+    assert waiting["state"] == "queued"
+    full = post(client, "6.6.6.3")
+    assert full.status_code == 503
+    assert full.json()["detail"] == "The line is full right now. Please try again in a few minutes."
+    wait_for(client, waiting["id"], {"done"})
+    # A refused run does not count against the visitor's hourly limit or block a new try.
+    again = post(client, "6.6.6.3")
+    assert again.status_code == 201
+    wait_for(client, again.json()["id"], {"done"})
+
+
 def test_stop_needs_control_token(server):
     client, *_ = server
     running = post(client, "5.5.5.5").json()
