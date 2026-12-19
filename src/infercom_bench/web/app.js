@@ -770,8 +770,11 @@ function groupsTile(g, label, client, server, sub) {
 }
 
 function groupsNote(g) {
-  const serverToo = isNum(g.fast.server) && isNum(g.slow.server) && g.slow.server >= 2 * g.fast.server;
-  return `<p class="note">The start times fall into two groups: ${g.fast.n} of ${g.total} requests started after about ${secs(g.fast.client)}, ${g.slow.n} of ${g.total} after about ${secs(g.slow.client)}. We show both groups, because one median would lie between them, at a time no request had.${serverToo ? " The server values split the same way, so the slower requests spent the extra time on the server side." : ""}</p>`;
+  const reported = isNum(g.fast.server) && isNum(g.slow.server);
+  const serverNote = !reported ? ""
+    : g.slow.server >= 2 * g.fast.server ? " The server counted this wait in its own value as well."
+    : " The server values did not split: the wait came before the server started its clock.";
+  return `<p class="note">The start times fall into two groups: ${g.fast.n} of ${g.total} requests started after about ${secs(g.fast.client)}, ${g.slow.n} of ${g.total} after about ${secs(g.slow.client)}. We show both groups, because one median would lie between them, at a time no request had. The slower requests waited until the chips were free. On shared capacity this depends on what other users run at that moment, and on the priority of your account's tier: higher tiers are served first (<a href="https://cloud.infercom.ai/plans/pricing" target="_blank" rel="noopener">compare the plans</a>).${serverNote}</p>`;
 }
 
 function basicBody(r) {
